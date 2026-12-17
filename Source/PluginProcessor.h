@@ -1,12 +1,14 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <clap-juce-extensions/clap-juce-extensions.h>
 
 #include "Parameters.h"
 
 namespace stipple
 {
-class PluginProcessor final : public juce::AudioProcessor
+class PluginProcessor final : public juce::AudioProcessor,
+                              public clap_juce_extensions::clap_juce_audio_processor_capabilities
 {
 public:
     PluginProcessor();
@@ -40,10 +42,18 @@ public:
     unsigned getGateOverflowCount() const noexcept;
 
 private:
+    bool supportsDirectProcess() override { return true; }
+    clap_process_status clap_direct_process(const clap_process*) noexcept override;
+    bool supportsDirectParamsFlush() override { return true; }
+    void clap_direct_paramsFlush(const clap_input_events*, const clap_output_events*) noexcept override;
+    void applyParameterEvent(const clap_event_header&) noexcept;
+    void beginProcessing() noexcept;
+    void finishProcessing() noexcept;
     Settings readSettings() const noexcept;
     float value(Parameter parameter) const noexcept;
 
     std::array<std::atomic<float>*, parameterCount> values {};
+    std::array<float, parameterCount> modulation {};
     Engine engine;
     std::atomic<bool> resetRequested { false };
     std::atomic<unsigned> gateOverflows { 0 };

@@ -1,24 +1,25 @@
 # Stipple
 
-Sine / Pulse / Noise の3音源を備えた、外部 MIDI シーケンサー向けのモノフォニック VST3 シンセサイザー。
+Sine / Pulse / Noise の3音源を備えた、外部 MIDI シーケンサー向けのモノフォニックシンセサイザー。Bitwig Studio 向けの CLAP 版を標準とし、VST3 版も選択できる。
 
 ## 動作環境
 
 - macOS 15.0 以降
 - Apple Silicon（arm64）
-- VST3 対応 DAW
+- CLAP または VST3 対応 DAW
 
 ## インストール
 
-[GitHub Releases](../../releases) から ZIP ファイルをダウンロードし、展開した `Stipple.vst3` を以下のフォルダに配置する。
+[GitHub Releases](../../releases) から ZIP ファイルをダウンロードし、展開したプラグインを以下のフォルダに配置する。
 
-`~/Library/Audio/Plug-Ins/VST3/`
+- CLAP（推奨） `Stipple.clap` → `~/Library/Audio/Plug-Ins/CLAP/`
+- VST3（任意） `Stipple.vst3` → `~/Library/Audio/Plug-Ins/VST3/`
 
 ## 使用方法
 
 DAW のインストゥルメントトラックに Stipple を読み込む。
 
-全パラメーターはホストからのオートメーションと状態保存に対応する。
+全20項目がオートメーションと状態保存に対応する。CLAP 版では Mode と Pitch Env を除く18項目に Bitwig の Modulators から変調をかけられる。変調を外すと保存対象の基本値に戻る。Probability と Jitter はノート入力時の値を使う。
 
 ## MIDI
 
@@ -67,7 +68,7 @@ Sine / Pulse 共通のピッチを調整する。
 macOS によってプラグインの読み込みがブロックされた場合は、以下のコマンドを実行し、DAW で再スキャンする。
 
 ```sh
-xattr -rd com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Stipple.vst3
+xattr -rd com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Stipple.clap
 ```
 
 ## ビルドとテスト
@@ -78,7 +79,8 @@ xattr -rd com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Stipple.vst3
 - C++17 対応コンパイラー
 - Ninja
 - codesign
-- JUCE 9.0.6（初回構成時に自動取得）
+- Git（サブモジュール取得用）
+- JUCE 9.0.6 と clap-juce-extensions（初回構成時に自動取得）
 
 ### ビルド
 
@@ -86,6 +88,8 @@ xattr -rd com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Stipple.vst3
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
+
+VST3 版も作る場合は構成時に `-DSTIPPLE_BUILD_VST3=ON` を追加する。
 
 ### テスト
 
@@ -95,7 +99,8 @@ ctest --test-dir build --output-on-failure
 
 ### 成果物
 
-`build/Stipple_artefacts/Release/VST3/Stipple.vst3`
+- `build/Stipple_artefacts/Release/CLAP/Stipple.clap`
+- `build/Stipple_artefacts/Release/VST3/Stipple.vst3`（オプション）
 
 ### ローカルの JUCE を使用する場合
 
@@ -109,8 +114,8 @@ cmake -S . -B build -G Ninja \
 
 ```sh
 ditto -c -k --keepParent \
-  build/Stipple_artefacts/Release/VST3/Stipple.vst3 \
-  Stipple-macOS-arm64.zip
+  build/Stipple_artefacts/Release/CLAP/Stipple.clap \
+  Stipple-CLAP-macOS-arm64.zip
 ```
 
 生成した ZIP ファイルを GitHub Releases にアップロードする。

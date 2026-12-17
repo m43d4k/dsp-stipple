@@ -245,10 +245,71 @@ void noiseColorMaintainsRms()
 }
 }
 
+void nativeNotes()
+{
+    stipple::NoteScheduler scheduler(12);
+    scheduler.prepare(48000);
+    scheduler.noteOn(1, 60, 0.123456, 101);
+    near(scheduler.advance().gate->velocity / 127.0, 0.123456, "native velocity is preserved");
+    scheduler.noteOn(1, 60, 0.8, 102);
+    scheduler.advance();
+    scheduler.noteOff(1, 60, 102);
+    near(scheduler.advance().gate->velocity / 127.0, 0.123456, "Note ID releases latest same-key note");
+    scheduler.noteOff(-1, -1, 101);
+    expect(scheduler.advance().gate->velocity == 0, "Note ID supports wildcard key and channel");
+
+    scheduler.noteOn(1, 61, 0.5, 201);
+    scheduler.advance();
+    scheduler.noteOn(1, 61, 0.9, 202);
+    scheduler.advance();
+    scheduler.noteOff(1, 61, -1);
+    expect(scheduler.advance().gate->velocity == 0, "native wildcard ID releases all matching notes");
+
+    scheduler.noteOn(1, 60, 0.0, 301);
+    scheduler.advance();
+    scheduler.noteOn(1, 62, 0.5, 302);
+    scheduler.advance();
+    scheduler.noteOff(1, 62, 302);
+    expect(scheduler.advance().gate->noteId == 301, "zero velocity is a held CLAP note");
+    scheduler.noteOff(1, 60, 301);
+    scheduler.advance();
+
+    scheduler.reset();
+    for (int i = 0; i < 128; ++i) scheduler.noteOn(1, 60, 0.5, i);
+    scheduler.advance();
+    scheduler.noteOn(1, 60, 0.5, 1000);
+    scheduler.advance();
+    scheduler.noteOff(1, 60, 0);
+    scheduler.advance();
+    scheduler.noteOn(1, 60, 0.75, 1001);
+    near(scheduler.advance().gate->velocity / 127.0, 0.75, "identified overflow does not block future Gate notes");
+    scheduler.noteOff(-1, -1, -1);
+    scheduler.advance();
+
+    stipple::Engine engine(12);
+    engine.prepare(48000);
+    stipple::Settings settings;
+    engine.beginBlock(settings);
+    engine.noteOn(1, 60, 0.8, 7);
+    for (int i = 0; i < 40; ++i) engine.renderSample();
+    engine.noteChoke(-1, -1, 8);
+    bool audible = false;
+    for (int i = 0; i < 40; ++i) audible |= engine.renderSample() != 0;
+    expect(audible, "unrelated choke preserves voice");
+    engine.noteChoke(-1, -1, 7);
+    for (int i = 0; i < 40; ++i) expect(engine.renderSample() == 0, "choke silences immediately");
+    settings.jitterMs = 5;
+    engine.beginBlock(settings);
+    engine.noteOn(1, 60, 0.8, 9);
+    engine.noteChoke();
+    for (int i = 0; i < 300; ++i) expect(engine.renderSample() == 0, "choke cancels pending notes");
+}
+
 int main()
 {
     try
     {
+        nativeNotes();
         gateTracksChannelAndOldestNote();
         gatePairsRejectedAndOverflowingNotes();
         jitterPreservesGateDurationAndBoundaries();
@@ -258,7 +319,7 @@ int main()
         idlePhaseStartsOnMidiNote60();
         pitchEnvelopeUsesTheOnePercentDecayTime();
         noiseColorMaintainsRms();
-        std::cout << "9 Stipple engine scenarios passed\n";
+        std::cout << "10 Stipple engine scenarios passed\n";
     }
     catch (const std::exception& error)
     {

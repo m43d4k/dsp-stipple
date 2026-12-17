@@ -9,20 +9,45 @@ namespace
 constexpr auto stateType = "StippleState";
 constexpr auto stateVersion = 1;
 
+class ModulatedFloat final : public juce::AudioParameterFloat,
+                             public clap_juce_extensions::clap_juce_parameter_capabilities
+{
+public:
+    using juce::AudioParameterFloat::AudioParameterFloat;
+    bool supportsMonophonicModulation() override { return true; }
+};
+
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    std::unique_ptr<juce::AudioProcessorParameterGroup> group;
     for (std::size_t index = 0; index < parameterInfo.size(); ++index)
     {
+        const auto startGroup = [&](const char* name)
+        {
+            if (group)
+                layout.add(std::move(group));
+            group = std::make_unique<juce::AudioProcessorParameterGroup>(name, name, "/");
+        };
+        switch (index)
+        {
+            case indexOf(Parameter::mode):        startGroup("MIDI"); break;
+            case indexOf(Parameter::sineMix):     startGroup("Sine"); break;
+            case indexOf(Parameter::pulseMix):    startGroup("Pulse"); break;
+            case indexOf(Parameter::noiseMix):    startGroup("Noise"); break;
+            case indexOf(Parameter::pitch):       startGroup("Pitch"); break;
+            case indexOf(Parameter::probability): startGroup("Performance"); break;
+            default: break;
+        }
         const auto& info = parameterInfo[index];
         const juce::ParameterID id { info.id, 1 };
         if (index == indexOf(Parameter::mode))
         {
-            layout.add(std::make_unique<juce::AudioParameterChoice>(id, info.name, juce::StringArray { "Trigger", "Gate" }, 0));
+            group->addChild(std::make_unique<juce::AudioParameterChoice>(id, info.name, juce::StringArray { "Trigger", "Gate" }, 0));
         }
         else if (index == indexOf(Parameter::pitchEnvelope))
         {
-            layout.add(std::make_unique<juce::AudioParameterChoice>(id, info.name, juce::StringArray { "Off", "On" }, 0));
+            group->addChild(std::make_unique<juce::AudioParameterChoice>(id, info.name, juce::StringArray { "Off", "On" }, 0));
         }
         else
         {
@@ -32,10 +57,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                     const juce::String formatted(value, info.decimals);
                     return maxLength > 0 ? formatted.substring(0, maxLength) : formatted;
                 });
-            layout.add(std::make_unique<juce::AudioParameterFloat>(id, info.name,
+            group->addChild(std::make_unique<ModulatedFloat>(id, info.name,
                          juce::NormalisableRange<float>(info.minimum, info.maximum, info.interval), info.initial, attributes));
         }
     }
+    layout.add(std::move(group));
     return layout;
 }
 
@@ -88,12 +114,22 @@ bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
     return layouts.inputBuses.isEmpty() && layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
 }
 
+void PluginProcessor::beginProcessing() noexcept
+{
+    if (resetRequested.exchange(false, std::memory_order_acq_rel))
+        engine.reset();
+}
+
+void PluginProcessor::finishProcessing() noexcept
+{
+    if (const auto overflows = engine.takeOverflows())
+        gateOverflows.fetch_add(overflows, std::memory_order_relaxed);
+}
+
 void PluginProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)
 {
     const juce::ScopedNoDenormals noDenormals;
-    if (resetRequested.exchange(false, std::memory_order_acq_rel))
-        engine.reset();
-
+    beginProcessing();
     engine.beginBlock(readSettings());
     auto event = midi.cbegin();
     const auto end = midi.cend();
@@ -109,8 +145,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBu
             channels[channel][sample] = output;
     }
 
-    if (const auto overflows = engine.takeOverflows())
-        gateOverflows.fetch_add(overflows, std::memory_order_relaxed);
+    finishProcessing();
     midi.clear();
 }
 
@@ -140,7 +175,10 @@ void PluginProcessor::setStateInformation(const void* data, int size)
 
 float PluginProcessor::value(Parameter parameter) const noexcept
 {
-    return values[indexOf(parameter)]->load(std::memory_order_relaxed);
+    const auto index = indexOf(parameter);
+    const auto base = values[index]->load(std::memory_order_relaxed);
+    const auto& info = describe(parameter);
+    return std::clamp(base + modulation[index], info.minimum, info.maximum);
 }
 
 bool PluginProcessor::isGateMode() const noexcept

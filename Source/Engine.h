@@ -34,8 +34,10 @@ struct Settings
 struct VoiceEvent
 {
     int note;
-    int velocity;
+    double velocity;
     bool starts;
+    int channel = 1;
+    int noteId = -1;
 };
 
 struct VoiceEvents
@@ -54,6 +56,9 @@ public:
     void setControls(double probability, double jitterMs) noexcept;
     void noteOn(int channel, int note, int velocity) noexcept;
     void noteOff(int channel, int note) noexcept;
+    void noteOn(int channel, int note, double velocity, int noteId) noexcept;
+    void noteOff(int channel, int note, int noteId) noexcept;
+    void noteChoke(int channel = -1, int note = -1, int noteId = -1) noexcept;
     VoiceEvents advance() noexcept;
     unsigned takeOverflows() noexcept;
 
@@ -61,12 +66,17 @@ private:
     struct HeldNote
     {
         int key;
-        int velocity;
+        bool accepted;
+        double velocity;
+        int noteId;
     };
 
     using Sample = std::int64_t;
     using Slot = std::optional<VoiceEvent> VoiceEvents::*;
 
+    void noteOnValue(int channel, int note, double velocity, int noteId) noexcept;
+    void release(std::size_t index) noexcept;
+    void clearOverflow(int channel, int note) noexcept;
     Sample chooseDelay(Sample previousDue) noexcept;
     void schedule(Slot slot, Sample due, VoiceEvent event) noexcept;
 
@@ -98,6 +108,9 @@ public:
     void beginBlock(const Settings& settings) noexcept;
     void noteOn(int channel, int note, int velocity) noexcept;
     void noteOff(int channel, int note) noexcept;
+    void noteOn(int channel, int note, double velocity, int noteId) noexcept;
+    void noteOff(int channel, int note, int noteId) noexcept;
+    void noteChoke(int channel = -1, int note = -1, int noteId = -1) noexcept;
     float renderSample() noexcept;
     unsigned takeOverflows() noexcept;
 
@@ -111,6 +124,8 @@ private:
     struct Voice
     {
         int note = 60;
+        int channel = 1;
+        int noteId = -1;
         double velocity = 0.0;
         double phase = 0.0;
         double pitchEnvelope = 0.0;

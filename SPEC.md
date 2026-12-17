@@ -1,16 +1,18 @@
-# Stipple VST3 仕様書
+# Stipple 仕様書
 
 ## 概要
 
-Stipple は、外部 MIDI シーケンサーで鳴らすモノフォニックの VST3 シンセサイザーである。シーケンサーで発音位置とノート長を組み、Stipple でサイン波・パルス波・ノイズを組み合わせて、クリック、パルス、短いトーンの輪郭を作る。シーケンスの作成と後段のサチュレーションはホストや外部機材で行う。
+Stipple は、外部 MIDI シーケンサーで鳴らすモノフォニックシンセサイザーである。シーケンサーで発音位置とノート長を組み、Stipple でサイン波・パルス波・ノイズを組み合わせて、クリック、パルス、短いトーンの輪郭を作る。シーケンスの作成と後段のサチュレーションはホストや外部機材で行う。
 
-初版の入出力は、ホストからのノートイベント入力1系統とステレオ音声出力1系統とする。左右には同じモノラル信号を出力する。
+標準形式は CLAP、任意の追加形式は VST3 とする。入出力は、ホストからのノートイベント入力1系統とステレオ音声出力1系統とする。左右には同じモノラル信号を出力する。
 
 ## 実装基盤
 
-初版は JUCE の最新安定版を使う。2026年12月1日時点の安定版は `9.0.6`。依存関係の導入時に公式リリースを確認し、ビルドで使うタグを固定する。[JUCE 9.0.6 リリース](https://github.com/juce-framework/JUCE/releases/tag/9.0.6)
+[JUCE 9.0.6](https://github.com/juce-framework/JUCE/releases/tag/9.0.6) と [clap-juce-extensions](https://github.com/free-audio/clap-juce-extensions/tree/cacbc07d54a86f35c2c4430ab37cdb57b6b746da) を固定して使う。UI、パラメーターの基本値、状態保存、音声エンジンを両形式で共有する。
 
-JUCE 9.0.6 の標準 VST3 ラッパーは、ノートイベントのサンプル位置を `MidiBuffer` に引き継ぐ。Note On／Off の `noteId` は変換時に失われるため、この経路を使う初版の Gate は FIFO で対応する。以降の採用版で標準経路から両方の ID を取得できる場合は、ID による対応を使う。[JUCE の入力イベント処理](https://github.com/juce-framework/JUCE/blob/9.0.6/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp#L3707-L3715)、[ノートイベントの変換処理](https://github.com/juce-framework/JUCE/blob/9.0.6/modules/juce_audio_processors_headless/format_types/juce_VST3Common.h#L1509-L1521)
+CLAP ではネイティブノート入力を優先する。Note On のベロシティは 0〜1 のまま受け取り、0 も押鍵として扱う。Note Off と Note Choke はチャンネル、キー、Note ID で照合し、各欄の -1 はすべてに一致する。Choke は該当ボイスを即時消音し、保留中の該当イベントを取り消す。MIDI 入力は従来の FIFO を使う。
+
+JUCE 9.0.6 の標準 VST3 ラッパーは、ノートイベントのサンプル位置を `MidiBuffer` に引き継ぐ。Note On／Off の `noteId` は変換時に失われるため、この経路の Gate は FIFO で対応する。以降の採用版で標準経路から両方の ID を取得できる場合は、ID による対応を使う。[JUCE の入力イベント処理](https://github.com/juce-framework/JUCE/blob/9.0.6/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp#L3707-L3715)、[ノートイベントの変換処理](https://github.com/juce-framework/JUCE/blob/9.0.6/modules/juce_audio_processors_headless/format_types/juce_VST3Common.h#L1509-L1521)
 
 ## ノート入力と発音モード
 
@@ -93,24 +95,25 @@ frequencyHz = min(440 * 2 ^ ((note - 69 + smoothedPitchSt + pitchEnvSt) / 12
 | Note On／Off の処理 | サンプル単位 |
 | Jitter による発音タイミング | サンプル単位 |
 | アンプ／ピッチエンベロープの更新 | サンプル単位 |
-| ホストからのパラメーター変更の受け取り | ブロック単位 |
+| ホストからのパラメーター変更の受け取り | CLAP はイベントのサンプル位置、VST3 はブロック単位 |
 
-- 20項目をホストのオートメーション対象として公開し、公開後はパラメーター ID を維持する。ホストからのパラメーター変更は処理ブロックの冒頭で取り込み、同じパラメーターに複数の変更がある場合は最後の値を使う。そのブロック内の Probability の判定と新たな Jitter の選択には、取り込んだ値を使う。[JUCE のパラメーター変更処理](https://github.com/juce-framework/JUCE/blob/9.0.6/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp#L3615-L3659)
+- 20項目をホストのオートメーション対象として公開し、公開後はパラメーター ID を維持する。CLAP では同一サンプル内もホストのイベント順で適用する。Mode と Pitch Env を除く18項目では、実単位の変調量を基本値に加え、範囲内に制限する。変調量は次の変更まで保持し、保存対象に含めない。VST3 のパラメーター変更は処理ブロックの冒頭で取り込み、同じパラメーターに複数の変更がある場合は最後の値を使う。そのブロック内の Probability の判定と新たな Jitter の選択には、取り込んだ値を使う。[JUCE のパラメーター変更処理](https://github.com/juce-framework/JUCE/blob/9.0.6/modules/juce_audio_plugin_client/juce_audio_plugin_client_VST3.cpp#L3615-L3659)
 - パラメーター変更による不要なクリックを抑える箇所には DSP 内で平滑化を適用する。取り込んだパラメーター値を目標値とし、平滑化はサンプルごとに処理する。Pitch とピッチ変調の深さには、ピッチの節で定めた2 ms の時定数を使う。
-- ホストのプロジェクトやプラグイン状態の保存と復元では、Mode を含む全パラメーター値を復元する。復元時には発音中のボイス、押鍵状態、保留イベントを初期化する。Max for Live 版から移行する場合は、ホストに VST3 版を別インスタンスとして追加し、設定値を移す。[Steinberg の状態保存仕様](https://steinbergmedia.github.io/vst3_dev_portal/pages/FAQ/Persistence.html)
+- ホストのプロジェクトやプラグイン状態の保存と復元では、Mode を含む全パラメーター値を復元する。復元時には発音中のボイス、押鍵状態、保留イベントを初期化する。Max for Live 版から移行する場合は、ホストに移行先の形式を別インスタンスとして追加し、設定値を移す。[Steinberg の状態保存仕様](https://steinbergmedia.github.io/vst3_dev_portal/pages/FAQ/Persistence.html)
 - DSP、ノート管理、乱数の状態はインスタンスごとに持つ。サンプルレートに応じて時間係数と Jitter のサンプル数を計算する。ホストが処理をリセットしたときは発音と保留イベントを消去し、設定値を維持する。
 
 ## 初版の受け入れ条件
 
-- VST3 ホストでインストゥルメントとして読み込める。ノート入力から発音し、左右に同じ信号が出る。
+- Bitwig Studio の CLAP ホストおよび VST3 ホストでインストゥルメントとして読み込める。ノート入力から発音し、左右に同じ信号が出る。
 - Trigger の発音、Gate の短いノートと重なったノート、ID がない場合の同音の FIFO とチャンネルごとの対応、Probability 0%／100%、Gate の保持上限超過を確認する。
 - `noteId` を使う構成では、異なるベロシティの同音ノートを重ね、後から押したノートを先に離すと、先に押したノートのベロシティへ戻ることを確認する。Probability や上限超過で見送ったノートの Note Off でも、発音中の別のノートが維持されることを確認する。
 - Jitter 0 ms では通常時にサンプル位置どおりに発音し、設定変更時やブロック境界をまたぐ場合も、イベント順と Gate のノート長を維持する。複数のサンプルレートとブロックサイズで確認する。
 - Trigger の減衰中と Gate のリリース中に再発音したとき、各音源のアンプエンベロープの振幅と Sine／Pulse の共通位相を継続する。発音中の Attack／Decay／Pitch の変更、Mode 切り替え、Pitch Env の開始条件と1%到達時間、Noise Color の RMS 補正を確認する。
-- ホストで20項目をオートメーションでき、変更がブロック単位で反映される。プロジェクトの再読み込みで値が復元され、複数インスタンスの押鍵や設定が互いに影響しない。
+- ホストで20項目をオートメーションでき、変更が各形式の時間精度で反映される。プロジェクトの再読み込みで値が復元され、複数インスタンスの押鍵や設定が互いに影響しない。
 
 ## 比較検証方法
 
+- Bitwig Studio で CLAP 版を開き、Modulators の割り当てと解除、Gate の同音重複、Drum Machine での Choke、プロジェクト再読み込みを確認する。
 - Apple Silicon Mac の Ableton Live 12 上で Max for Live 版と VST3 版に同じ MIDI クリップを送り、同じパラメーター値で比較する。単発のクリック、減衰中の高速連打、Gate のノートの重なりとリリースを対象とする。Pitch Env の範囲と初期値の試聴にもこの方法を使う。
 
 ## 実装時に決める項目

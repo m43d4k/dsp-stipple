@@ -18,6 +18,13 @@ double draw(std::mt19937& random) noexcept
     return static_cast<double>(random()) / 4294967296.0;
 }
 
+bool matches(int channel, int note, int noteId, int candidateChannel, int candidateNote, int candidateId) noexcept
+{
+    return (channel == -1 || channel == candidateChannel)
+        && (note == -1 || note == candidateNote)
+        && (noteId == -1 || noteId == candidateId);
+}
+
 int noteKey(int channel, int note) noexcept
 {
     assert(channel >= 1 && channel <= 16 && note >= 0 && note <= 127);
@@ -76,19 +83,38 @@ void NoteScheduler::schedule(Slot slot, Sample due, VoiceEvent event) noexcept
 void NoteScheduler::noteOn(int channel, int note, int velocity) noexcept
 {
     assert(velocity > 0 && velocity <= 127);
+    noteOnValue(channel, note, static_cast<double>(velocity), -1);
+}
+
+void NoteScheduler::noteOn(int channel, int note, double velocity, int noteId) noexcept
+{
+    assert(velocity >= 0 && velocity <= 1);
+    noteOnValue(channel, note, velocity * 127.0, noteId);
+}
+
+void NoteScheduler::noteOnValue(int channel, int note, double velocity, int noteId) noexcept
+{
     const int key = noteKey(channel, note);
     const bool accepted = probability > 0.0 && draw(random) * 100.0 < probability;
     auto& overflow = overflowByKey[static_cast<std::size_t>(key)];
 
     if (heldCount == held.size() || overflow != 0)
     {
-        ++overflow;
-        if (outstandingOverflow++ == 0)
+        if (noteId >= 0)
+        {
+            // A dropped identified Gate note must not block future notes on this key.
             ++overflows;
+        }
+        else
+        {
+            ++overflow;
+            if (outstandingOverflow++ == 0)
+                ++overflows;
+        }
     }
     else
     {
-        held[heldCount] = { key, accepted ? velocity : 0 };
+        held[heldCount] = { key, accepted, velocity, noteId };
         if (accepted)
         {
             const bool starts = active < 0;
@@ -96,7 +122,7 @@ void NoteScheduler::noteOn(int channel, int note, int velocity) noexcept
                 gateDelay = chooseDelay(gateDue);
             active = static_cast<int>(heldCount);
             gateDue = position + gateDelay;
-            schedule(&VoiceEvents::gate, gateDue, { note, velocity, starts });
+            schedule(&VoiceEvents::gate, gateDue, { note, velocity, starts, channel, noteId });
         }
         ++heldCount;
     }
@@ -104,7 +130,7 @@ void NoteScheduler::noteOn(int channel, int note, int velocity) noexcept
     if (accepted)
     {
         triggerDue = position + chooseDelay(triggerDue);
-        schedule(&VoiceEvents::trigger, triggerDue, { note, velocity, true });
+        schedule(&VoiceEvents::trigger, triggerDue, { note, velocity, true, channel, noteId });
     }
 }
 
@@ -124,21 +150,28 @@ void NoteScheduler::noteOff(int channel, int note) noexcept
         return;
     }
 
-    const int index = static_cast<int>(match - held.begin());
-    if (match->velocity > 0)
+    release(static_cast<std::size_t>(match - held.begin()));
+}
+
+void NoteScheduler::release(std::size_t selected) noexcept
+{
+    auto match = held.begin() + static_cast<std::ptrdiff_t>(selected);
+    const auto end = held.begin() + static_cast<std::ptrdiff_t>(heldCount);
+    const int index = static_cast<int>(selected);
+    if (match->accepted)
         gateDue = position + gateDelay;
 
     if (index == active)
     {
         active = index - 1;
-        while (active >= 0 && held[static_cast<std::size_t>(active)].velocity == 0)
+        while (active >= 0 && !held[static_cast<std::size_t>(active)].accepted)
             --active;
 
-        auto next = VoiceEvent { note, 0, false };
+        auto next = VoiceEvent { match->key % 128, 0, false, match->key / 128 + 1, match->noteId };
         if (active >= 0)
         {
             const auto& previous = held[static_cast<std::size_t>(active)];
-            next = { previous.key % 128, previous.velocity, false };
+            next = { previous.key % 128, previous.velocity, false, previous.key / 128 + 1, previous.noteId };
         }
         schedule(&VoiceEvents::gate, gateDue, next);
     }
@@ -149,6 +182,68 @@ void NoteScheduler::noteOff(int channel, int note) noexcept
 
     std::move(match + 1, end, match);
     --heldCount;
+}
+
+void NoteScheduler::noteOff(int channel, int note, int noteId) noexcept
+{
+    if (noteId == -1)
+        clearOverflow(channel, note);
+    // Native note events can address several notes with wildcards.
+    for (std::size_t i = heldCount; i > 0; --i)
+    {
+        const auto& candidate = held[i - 1];
+        if (matches(channel, note, noteId, candidate.key / 128 + 1, candidate.key % 128, candidate.noteId))
+            release(i - 1);
+    }
+}
+
+void NoteScheduler::noteChoke(int channel, int note, int noteId) noexcept
+{
+    for (auto& frame : events)
+    {
+        for (auto* event : { &frame.trigger, &frame.gate })
+            if (*event && matches(channel, note, noteId, (*event)->channel, (*event)->note, (*event)->noteId))
+                event->reset();
+    }
+    bool activeRemoved = false;
+    for (std::size_t i = heldCount; i > 0; --i)
+    {
+        const auto& candidate = held[i - 1];
+        if (!matches(channel, note, noteId, candidate.key / 128 + 1, candidate.key % 128, candidate.noteId))
+            continue;
+        const int index = static_cast<int>(i - 1);
+        activeRemoved |= index == active;
+        if (index <= active) --active;
+        std::move(held.begin() + static_cast<std::ptrdiff_t>(i),
+                  held.begin() + static_cast<std::ptrdiff_t>(heldCount),
+                  held.begin() + static_cast<std::ptrdiff_t>(i - 1));
+        --heldCount;
+    }
+    if (activeRemoved)
+    {
+        while (active >= 0 && !held[static_cast<std::size_t>(active)].accepted) --active;
+        if (active >= 0)
+        {
+            const auto& previous = held[static_cast<std::size_t>(active)];
+            schedule(&VoiceEvents::gate, position,
+                     { previous.key % 128, previous.velocity, false, previous.key / 128 + 1, previous.noteId });
+        }
+    }
+    if (noteId == -1)
+        clearOverflow(channel, note);
+}
+
+void NoteScheduler::clearOverflow(int channel, int note) noexcept
+{
+    if (outstandingOverflow == 0)
+        return;
+
+    for (std::size_t key = 0; key < overflowByKey.size(); ++key)
+        if (matches(channel, note, -1, static_cast<int>(key / 128 + 1), static_cast<int>(key % 128), -1))
+        {
+            outstandingOverflow -= overflowByKey[key];
+            overflowByKey[key] = 0;
+        }
 }
 
 VoiceEvents NoteScheduler::advance() noexcept
@@ -214,6 +309,24 @@ void Engine::noteOff(int channel, int note) noexcept
     scheduler.noteOff(channel, note);
 }
 
+void Engine::noteOn(int channel, int note, double velocity, int noteId) noexcept
+{
+    scheduler.noteOn(channel, note, velocity, noteId);
+}
+
+void Engine::noteOff(int channel, int note, int noteId) noexcept
+{
+    scheduler.noteOff(channel, note, noteId);
+}
+
+void Engine::noteChoke(int channel, int note, int noteId) noexcept
+{
+    scheduler.noteChoke(channel, note, noteId);
+    for (auto* voice : { &trigger, &gate })
+        if (matches(channel, note, noteId, voice->channel, voice->note, voice->noteId))
+            *voice = {};
+}
+
 float Engine::renderSample() noexcept
 {
     const auto events = scheduler.advance();
@@ -245,6 +358,8 @@ double Engine::renderVoice(Voice& voice, bool gated, const std::optional<VoiceEv
     if (event)
     {
         voice.note = event->note;
+        voice.channel = event->channel;
+        voice.noteId = event->noteId;
         voice.velocity = static_cast<double>(event->velocity) / 127.0;
     }
 
