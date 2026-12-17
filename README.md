@@ -19,7 +19,9 @@ Sine / Pulse / Noise の3音源を備えた、外部 MIDI シーケンサー向�
 
 DAW のインストゥルメントトラックに Stipple を読み込む。
 
-全20項目がオートメーションと状態保存に対応する。CLAP 版では Mode と Pitch Env を除く18項目に Bitwig の Modulators から変調をかけられる。変調を外すと保存対象の基本値に戻る。Probability と Jitter はノート入力時の値を使う。
+全20項目がオートメーションと状態保存に対応する。CLAP 版では Mode と Pitch Env を除く18項目に Bitwig の Modulators から変調をかけられる。変調を外すと保存対象の基本値に戻る。Probability は Note On で判定し、Jitter は新しい遅延を選ぶときの値を使う。Gate では対応する Note Off にも同じ遅延がかかる。
+
+Max for Live 版や別のプラグイン形式から移行する場合は、移行先の形式を別インスタンスとして読み込み、設定値を移す。
 
 ## MIDI
 
@@ -109,16 +111,6 @@ cmake -S . -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DFETCHCONTENT_SOURCE_DIR_JUCE=/path/to/JUCE-9.0.6
 ```
-
-### 配布用 ZIP の生成
-
-```sh
-ditto -c -k --keepParent \
-  build/Stipple_artefacts/Release/CLAP/Stipple.clap \
-  Stipple-CLAP-macOS-arm64.zip
-```
-
-生成した ZIP ファイルを GitHub Releases にアップロードする。
 
 ## 仕様
 
