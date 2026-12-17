@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="承認済みのコミットを検証し、タグと GitHub Release を公開する"
+set -euo pipefail
+
+if [[ ! -d .venv ]]; then
+    uv venv --python 3.12 .venv
+fi
+exec .venv/bin/python scripts/release.py publish "$@"

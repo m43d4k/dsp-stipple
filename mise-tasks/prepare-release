@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="版番号とリリースノートを準備し、配布用 ZIP を検証する"
+set -euo pipefail
+
+if [[ ! -d .venv ]]; then
+    uv venv --python 3.12 .venv
+fi
+exec .venv/bin/python scripts/release.py prepare "$@"

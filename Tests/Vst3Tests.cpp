@@ -92,6 +92,7 @@ int main(int argc, char** argv)
         juce::OwnedArray<juce::PluginDescription> descriptions;
         format.findAllTypesForFile(descriptions, juce::String::fromUTF8(argv[1]));
         expect(descriptions.size() == 1 && descriptions[0]->isInstrument, "VST3 does not expose one instrument");
+        expect(descriptions[0]->version == STIPPLE_EXPECTED_VERSION, "VST3 version differs from " STIPPLE_EXPECTED_VERSION);
 
         juce::String error;
         auto plugin = format.createInstanceFromDescription(*descriptions[0], sampleRate, blockSize, error);

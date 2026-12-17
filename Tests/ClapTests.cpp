@@ -216,6 +216,8 @@ int main(int argc, char** argv)
         expect(factory && factory->get_plugin_count(factory) == 1, "expected one CLAP instrument");
         const auto* descriptor = factory->get_plugin_descriptor(factory, 0);
         expect(descriptor != nullptr, "missing descriptor");
+        expect(descriptor->version && std::strcmp(descriptor->version, STIPPLE_EXPECTED_VERSION) == 0,
+               "CLAP version differs from " STIPPLE_EXPECTED_VERSION);
         bool instrument = false;
         for (auto feature = descriptor->features; feature && *feature; ++feature)
             instrument |= std::strcmp(*feature, CLAP_PLUGIN_FEATURE_INSTRUMENT) == 0;
