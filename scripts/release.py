@@ -9,7 +9,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 CMAKE = Path("CMakeLists.txt")
-BUILD = Path("build/release")
+BUILD = Path("build/primary")
+PACKAGES = Path("build/release")
 DRAFT = "<!-- DRAFT -->"
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 PROJECT = re.compile(rf"^project\(Stipple VERSION ({VERSION}) ", re.MULTILINE)
@@ -61,15 +62,20 @@ def prepare_notes(notes, tag, previous):
         file.write(f"# Stipple {tag}\n\n{DRAFT}\n{changes}\n")
 
 
-def build_package(tag):
+def build_plugins():
     run("cmake", "-S", ".", "-B", BUILD, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
         "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DSTIPPLE_BUILD_VST3=ON", "-DBUILD_TESTING=ON")
     run("cmake", "--build", BUILD)
+
+
+def build_package(tag):
+    build_plugins()
     run("ctest", "--test-dir", BUILD, "--no-tests=error", "--output-on-failure")
 
     artifacts = BUILD / "Stipple_artefacts/Release"
     bundles = [artifacts / "CLAP/Stipple.clap", artifacts / "VST3/Stipple.vst3"]
-    archive = BUILD / f"Stipple-{tag}-macOS-arm64.zip"
+    PACKAGES.mkdir(parents=True, exist_ok=True)
+    archive = PACKAGES / f"Stipple-{tag}-macOS-arm64.zip"
     temporary = archive.with_suffix(".tmp.zip")
     temporary.unlink(missing_ok=True)
     for bundle in bundles:
@@ -115,9 +121,14 @@ def publish(notes, tag, commit):
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("build")
     commands.add_parser("prepare").add_argument("version")
     commands.add_parser("publish")
     args = parser.parse_args()
+
+    if args.command == "build":
+        build_plugins()
+        return
 
     if args.command == "publish":
         check_clean()
@@ -150,6 +161,6 @@ if __name__ == "__main__":
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             main()
     except BlockingIOError:
-        sys.exit("Another Stipple release task is running.")
+        sys.exit("Another Stipple build or release task is running.")
     except (OSError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

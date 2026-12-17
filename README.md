@@ -86,9 +86,13 @@ xattr -rd com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Stipple.clap
 
 ### ビルド
 
+`mise run build` で macOS arm64 向けの CLAP 版と VST3 版をビルドする。初回は uv で `.venv` を作成する。リリース準備・公開時も同じ `build/primary` を使用し、配布 ZIP は `build/release` に出力する。
+
+CMake を直接実行する場合は以下の手順を使う。
+
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+cmake -S . -B build/primary -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/primary
 ```
 
 VST3 版も作る場合は構成時に `-DSTIPPLE_BUILD_VST3=ON` を追加する。
@@ -96,18 +100,18 @@ VST3 版も作る場合は構成時に `-DSTIPPLE_BUILD_VST3=ON` を追加する
 ### テスト
 
 ```sh
-ctest --test-dir build --output-on-failure
+ctest --test-dir build/primary --output-on-failure
 ```
 
 ### 成果物
 
-- `build/Stipple_artefacts/Release/CLAP/Stipple.clap`
-- `build/Stipple_artefacts/Release/VST3/Stipple.vst3`（オプション）
+- `build/primary/Stipple_artefacts/Release/CLAP/Stipple.clap`
+- `build/primary/Stipple_artefacts/Release/VST3/Stipple.vst3`（VST3 有効時）
 
 ### ローカルの JUCE を使用する場合
 
 ```sh
-cmake -S . -B build -G Ninja \
+cmake -S . -B build/primary -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DFETCHCONTENT_SOURCE_DIR_JUCE=/path/to/JUCE-9.0.6
 ```

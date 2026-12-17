@@ -36,9 +36,11 @@ set_target_properties(StippleEngine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 juce_add_binary_data(StippleAssets SOURCES Assets/footer-logo.svg)
 
+set(stipple_id "com.warfarcana.stipple")
 juce_add_plugin(Stipple
     COMPANY_NAME Warf
-    BUNDLE_ID warf.stipple
+    COMPANY_WEBSITE "https://warfarcana.com"
+    BUNDLE_ID "${stipple_id}"
     PLUGIN_MANUFACTURER_CODE M43d
     PLUGIN_CODE Stpl
     PRODUCT_NAME Stipple
@@ -56,7 +58,7 @@ target_link_libraries(Stipple
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
 clap_juce_extensions_plugin(TARGET Stipple
-    CLAP_ID warf.stipple
+    CLAP_ID "${stipple_id}"
     CLAP_FEATURES instrument synthesizer stereo
     CLAP_USE_JUCE_PARAMETER_RANGES ALL)
 
