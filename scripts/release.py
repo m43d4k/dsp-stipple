@@ -92,8 +92,38 @@ def build_package(tag):
 
 
 def check_clean():
-    if output("git", "status", "--porcelain"):
-        sys.exit("Commit the reviewed changes before publishing.")
+    changes = output("git", "status", "--porcelain")
+    if changes:
+        sys.exit(f"Uncommitted changes. Commit the reviewed changes before publishing.\n{changes}")
+
+
+def check_github_commit(commit):
+    try:
+        run("gh", "api", "repos/{owner}/{repo}/git/commits/" + commit, "--silent")
+    except subprocess.CalledProcessError:
+        sys.exit(f"Cannot verify HEAD {commit} on GitHub. Check that it has been pushed "
+                 "and that gh has repository access.")
+
+
+def publish_tag(tag, commit):
+    api = "repos/{owner}/{repo}/git"
+    ref = f"refs/tags/{tag}"
+    local = output("git", "tag", "--list", tag, "--format=%(objectname)")
+    if local and output("git", "rev-parse", f"{local}^{{commit}}") != commit:
+        sys.exit(f"Local {tag} points to another commit.")
+    remote = output("gh", "api", f"{api}/matching-refs/tags/{tag}",
+                    "--jq", f'.[] | select(.ref == "{ref}") | .object.sha')
+    if remote and remote != (local or commit):
+        sys.exit(f"GitHub tag {tag} points to a different object ({remote}).")
+    if not local:
+        run("git", "tag", tag, commit)
+        local = output("git", "rev-parse", ref)
+    if remote == local:
+        return
+    if local != commit:
+        sys.exit(f"Annotated tag {tag} must already exist on GitHub before publishing.")
+    run("gh", "api", "--method", "POST", f"{api}/refs",
+        "-f", f"ref={ref}", "-f", f"sha={commit}", "--silent")
 
 
 def publish(notes, tag, commit):
@@ -102,18 +132,12 @@ def publish(notes, tag, commit):
     if not heading.startswith("# ") or not title or not body.strip() or DRAFT in heading + body:
         sys.exit(f"Finish the title and Description in {notes} before publishing.")
     run("git", "ls-files", "--error-unmatch", notes)
-    ref = f"refs/tags/{tag}"
-    local = output("git", "tag", "--list", tag)
-    if local and output("git", "rev-parse", f"{ref}^{{commit}}") != commit:
-        sys.exit(f"Local {tag} points to another commit.")
+    check_github_commit(commit)
     archive = build_package(tag)
     check_clean()
     if output("git", "rev-parse", "HEAD") != commit:
         sys.exit("HEAD changed during the build.")
-    if not local:
-        run("git", "tag", tag, commit)
-    run("git", "push", "--dry-run", "origin", ref)
-    run("git", "push", "origin", ref)
+    publish_tag(tag, commit)
     run("gh", "release", "create", tag, archive, "--verify-tag", "--title", title,
         "--notes-file", "-", input=body.strip() + "\n", text=True)
 
