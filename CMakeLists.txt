@@ -40,8 +40,8 @@ set(stipple_id "com.warfarcana.stipple")
 juce_add_plugin(Stipple
     COMPANY_NAME Warf
     COMPANY_WEBSITE "https://warfarcana.com"
-    BUNDLE_ID "${stipple_id}"
-    PLUGIN_MANUFACTURER_CODE M43d
+    BUNDLE_ID "${stipple_id}.Vst3"
+    PLUGIN_MANUFACTURER_CODE Warf
     PLUGIN_CODE Stpl
     PRODUCT_NAME Stipple
     FORMATS ${stipple_formats}
@@ -63,6 +63,7 @@ clap_juce_extensions_plugin(TARGET Stipple
     CLAP_USE_JUCE_PARAMETER_RANGES ALL)
 
 if(APPLE)
+    set_target_properties(Stipple_CLAP PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER "${stipple_id}.Clap")
     find_program(STIPPLE_CODESIGN codesign REQUIRED)
     add_custom_command(TARGET Stipple_CLAP POST_BUILD
         COMMAND "${STIPPLE_CODESIGN}" --force --sign - "$<TARGET_BUNDLE_DIR:Stipple_CLAP>"
